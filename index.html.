@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Sunset Drive 3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#171b26;color:white;font-family:Arial,sans-serif}canvas{display:block}
+.overlay{position:fixed;inset:0;background:#130e20b8;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;padding:24px;z-index:10}.overlay h1{font-size:clamp(40px,10vw,72px);color:#ffbe4f;text-shadow:0 4px 20px #f44}.overlay p{margin:10px}.overlay button{margin-top:18px;padding:14px 30px;border-radius:12px;background:linear-gradient(135deg,#ff9d35,#e83229);font-size:20px;font-weight:bold;color:white;border:0}.hidden{display:none!important}
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 4px #24121a;font-style:italic;font-weight:900;display:none}
+#scoreBox{position:absolute;top:3%;left:2.2%;font-size:clamp(16px,3vw,25px)}#score{font-size:clamp(38px,7vw,60px);color:#ffb72f;display:block}
+#timerBox{position:absolute;top:3%;left:50%;transform:translateX(-50%);text-align:center;font-size:clamp(15px,3vw,24px)}#timer{display:block;font-size:clamp(52px,10vw,88px);line-height:.95}
+#pause{position:absolute;right:2.5%;top:3%;font-size:clamp(35px,6vw,58px);pointer-events:auto;line-height:1;background:none;color:white;border:0}
+#radio{position:absolute;right:12%;top:3%;font-size:clamp(10px,2vw,15px);line-height:1.1;text-align:center}
+#boostBox{position:absolute;left:2.2%;bottom:4%;font-size:clamp(24px,4vw,36px)}#boostBars{display:flex;gap:5px;margin-top:8px}#boostBars i{width:clamp(15px,3vw,29px);height:18px;background:#ffffff42;display:block}#boostBars i.on{background:#ffb74d}
+#speedGauge{position:absolute;right:2%;bottom:3%;width:min(28vw,240px);height:min(28vw,240px);min-width:150px;min-height:150px;border:10px solid #ffffff35;border-left-color:#ffffff80;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center;transform:rotate(-25deg)}
+#speedGauge>*{transform:rotate(25deg)}#speed{font-size:clamp(42px,8vw,72px);line-height:1}#speedGauge small{font-size:clamp(12px,2.5vw,20px)}
+#distance{position:absolute;right:27%;bottom:5%;font-size:clamp(20px,4vw,36px);text-align:center}#distance small{display:block;font-size:14px}
+#controls{position:fixed;bottom:15px;left:0;right:0;display:none;justify-content:space-between;padding:0 15px;z-index:4;pointer-events:none}#controls button{pointer-events:auto;width:68px;height:60px;border:2px solid #ffffff60;background:#ffffff20;border-radius:12px;font-size:28px;color:white;touch-action:none}
+</style></head><body>
+<div id="start" class="overlay"><h1>SUNSET DRIVE 3D</h1><p>☀️ Corrida ao pôr do sol</p><p>Desvie dos carros, use o boost!</p><button id="play">JOGAR</button><p>◀ ▶ / A D para mudar de faixa • Espaço para boost</p></div>
+<div id="hud"><div id="scoreBox">SCORE<span id="score">0</span></div><div id="timerBox">TIME LEFT<span id="timer">60</span></div><div id="radio">RADIO<br><b>NOW PLAYING</b><br>FM</div><button id="pause">Ⅱ</button><div id="boostBox">BOOST<div id="boostBars"></div></div><div id="distance">0.00<small>KM</small></div><div id="speedGauge"><div>SPEED</div><span id="speed">80</span><small>KM/H</small></div></div>
+<div id="controls"><button id="left">◀</button><button id="right">▶</button></div>
+<div id="pauseLayer" class="overlay hidden"><h1>PAUSADO</h1><button id="resume">CONTINUAR</button></div>
+<div id="end" class="overlay hidden"><h1>FIM DE JOGO</h1><p>Pontuação</p><h2 id="final">0</h2><button id="again">JOGAR NOVAMENTE</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+let scene,camera,renderer,clock;let player,roadGroup,traffic=[],buildings=[],palms=[];
+let running=false,paused=false,lane=1,targetX=0,score=0,secs=60,boost=100,boosting=false,km=0,speed=100,spawn=0;
+const laneX=[-3,0,3];
+function init3d(){
+ scene=new THREE.Scene();scene.background=new THREE.Color(0xf18465);scene.fog=new THREE.Fog(0xf18465,40,170);
+ camera=new THREE.PerspectiveCamera(70,innerWidth/innerHeight,.1,300);camera.position.set(0,5.8,10.5);camera.lookAt(0,1,-10);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.outputEncoding=THREE.sRGBEncoding;document.body.insertBefore(renderer.domElement,document.body.firstChild);
+ scene.add(new THREE.HemisphereLight(0xffd6ad,0x303344,1.4));let sun=new THREE.DirectionalLight(0xffb46b,2);sun.position.set(-15,30,10);sun.castShadow=true;scene.add(sun);
+ // sun disc
+ let sunmesh=new THREE.Mesh(new THREE.SphereGeometry(5,24,24),new THREE.MeshBasicMaterial({color:0xffd18b}));sunmesh.position.set(32,24,-100);scene.add(sunmesh);
+ createRoad();createCity();createPlayer();clock=new THREE.Clock();
+}
+function box(w,h,d,color,x,y,z){let m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,roughness:.8}));m.position.set(x,y,z);m.castShadow=true;m.receiveShadow=true;scene.add(m);return m}
+function createRoad(){
+ roadGroup=new THREE.Group();scene.add(roadGroup);
+ box(14,.2,180,0x35343a,0,-.12,-65);
+ // side shoulder strips
+ box(1,.24,180,0x6b4a4b,-7.5,-.05,-65);box(1,.24,180,0x6b4a4b,7.5,-.05,-65);
+ for(let x of [-2,2])for(let z=-150;z<20;z+=9)box(.12,.03,4,0xe6d8bd,x,.02,z);
+ for(let x of [-6.6,6.6])box(.16,.35,180,0xf0d5a4,x,.08,-65);
+}
+function createCity(){
+ for(let side of [-1,1])for(let i=0;i<28;i++){
+  let z=-i*7-10, x=side*(10+Math.random()*6),bh=5+Math.random()*20,bw=3+Math.random()*5;
+  let b=new THREE.Mesh(new THREE.BoxGeometry(bw,bh,bw),new THREE.MeshStandardMaterial({color:[0x392d39,0x49343b,0x292d39,0x634348][i%4]}));b.position.set(x,bh/2-0.1,z);b.castShadow=true;scene.add(b);buildings.push(b);
+  // lit windows
+  for(let wy=1;wy<bh-1;wy+=2.4)for(let wx=-bw/2+.5;wx<bw/2-.2;wx+=1.2){let win=new THREE.Mesh(new THREE.BoxGeometry(.45,.6,.04),new THREE.MeshBasicMaterial({color:Math.random()>.45?0xffbd79:0x332f3b}));win.position.set(x+wx,wy,z+bw/2+.03);scene.add(win)}
+ }
+ // decorative palms, spaced along sides
+ for(let side of [-1,1])for(let i=0;i<12;i++){let z=-i*18-20;makePalm(side*(9+Math.random()*2),z)}
+}
+function makePalm(x,z){
+ let trunk=new THREE.Mesh(new THREE.CylinderGeometry(.22,.35,7,6),new THREE.MeshStandardMaterial({color:0x554039}));trunk.position.set(x,3.5,z);trunk.rotation.z=-x*.018;scene.add(trunk);
+ for(let a=0;a<6;a++){let fr=new THREE.Mesh(new THREE.ConeGeometry(.45,5,5),new THREE.MeshStandardMaterial({color:0x394c3d}));fr.position.set(x+Math.cos(a*Math.PI/3)*2.2,7+Math.sin(a*Math.PI/3)*.4,z+Math.sin(a*Math.PI/3)*2.2);fr.rotation.z=Math.cos(a*Math.PI/3)*-.5;fr.rotation.x=Math.sin(a*Math.PI/3)*.6;scene.add(fr)}
+}
+function makeCar(color,playerCar=false){
+ let group=new THREE.Group();let body=new THREE.Mesh(new THREE.BoxGeometry(1.7,.65,3.2),new THREE.MeshStandardMaterial({color,metalness:.15,roughness:.55}));body.position.y=.7;body.castShadow=true;group.add(body);
+ let cabin=new THREE.Mesh(new THREE.BoxGeometry(1.25,.65,1.45),new THREE.MeshStandardMaterial({color:0x253b49,roughness:.35,metalness:.1}));cabin.position.set(0,1.25,-.25);group.add(cabin);
+ for(let x of [-.95,.95])for(let z of [-1,1]){let wheel=new THREE.Mesh(new THREE.CylinderGeometry(.35,.35,.22,12),new THREE.MeshStandardMaterial({color:0x17191d}));wheel.rotation.z=Math.PI/2;wheel.position.set(x,.38,z);group.add(wheel)}
+ if(playerCar){for(let x of [-.65,.65]){let lamp=new THREE.Mesh(new THREE.BoxGeometry(.25,.15,.05),new THREE.MeshBasicMaterial({color:0xff4e37}));lamp.position.set(x,.68,1.62);group.add(lamp)}}
+ scene.add(group);return group;
+}
+function createPlayer(){player=makeCar(0xe7a73e,true);player.position.set(0,0,4)}
+function addTraffic(){
+ let car=makeCar([0xc66a4b,0x668a9c,0xc6b28a,0x86566b,0xd4b65e][Math.floor(Math.random()*5)]);
+ car.position.set(laneX[Math.floor(Math.random()*3)],0,-75);traffic.push(car);
+}
+function resetGame(){running=true;paused=false;lane=1;targetX=0;score=0;secs=60;boost=100;km=0;speed=100;spawn=1;traffic.forEach(c=>scene.remove(c));traffic=[];setVis('start',false);setVis('end',false);setVis('pauseLayer',false);document.getElementById('hud').style.display='block';document.getElementById('controls').style.display='flex';lastUpdate=performance.now()}
+function setVis(id,v){document.getElementById(id).classList.toggle('hidden',!v)}
+function finish(){running=false;document.getElementById('final').textContent=Math.floor(score);setVis('end',true);document.getElementById('hud').style.display='none';document.getElementById('controls').style.display='none'}
+function move(d){if(running&&!paused){lane=Math.max(0,Math.min(2,lane+d));targetX=laneX[lane]}}
+document.getElementById('play').onclick=resetGame;document.getElementById('again').onclick=resetGame;document.getElementById('left').onpointerdown=e=>{e.preventDefault();move(-1)};document.getElementById('right').onpointerdown=e=>{e.preventDefault();move(1)};
+document.getElementById('pause').onclick=()=>{if(running){paused=true;setVis('pauseLayer',true)}};document.getElementById('resume').onclick=()=>{paused=false;setVis('pauseLayer',false);lastUpdate=performance.now()};
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')move(-1);if(e.key==='ArrowRight'||e.key==='d')move(1);if(e.code==='Space'&&running&&!paused)boosting=true;if(e.key==='Escape'&&running){paused=!paused;setVis('pauseLayer',paused);lastUpdate=performance.now()}});addEventListener('keyup',e=>{if(e.code==='Space')boosting=false});
+const bars=document.getElementById('boostBars');for(let i=0;i<10;i++){let el=document.createElement('i');bars.appendChild(el)}
+function updateHUD(){document.getElementById('score').textContent=Math.floor(score);document.getElementById('timer').textContent=secs.toFixed(1);document.getElementById('speed').textContent=Math.floor(speed);document.getElementById('distance').firstChild.textContent=km.toFixed(2);[...bars.children].forEach((b,i)=>b.classList.toggle('on',i<boost/10))}
+let lastUpdate=performance.now();
+function frame(now){let dt=Math.min((now-lastUpdate)/1000||.016,.05);lastUpdate=now;
+ if(running&&!paused){secs-=dt;let boostOn=boosting&&boost>0;speed=boostOn?170:100+Math.min(40,score/25);if(boostOn)boost=Math.max(0,boost-dt*28);else boost=Math.min(100,boost+dt*10);score+=dt*(boostOn?20:10);km+=dt*speed/3600;spawn-=dt;
+ if(spawn<=0){addTraffic();spawn=Math.max(.7,1.25-score/900)}
+ player.position.x+=(targetX-player.position.x)*Math.min(1,dt*8);
+ traffic.forEach(c=>c.position.z+=dt*(boostOn?48:32));traffic=traffic.filter(c=>{if(c.position.z>12){scene.remove(c);return false}return true});
+ for(let c of traffic)if(Math.abs(c.position.x-player.position.x)<1.55&&c.position.z>1&&c.position.z<7){finish();break}
+ camera.position.x+=(player.position.x*.32-camera.position.x)*dt*3;camera.lookAt(player.position.x*.25,1,-12);
+ updateHUD()}
+ renderer.render(scene,camera);requestAnimationFrame(frame)}
+function resize(){if(!renderer)return;camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}
+addEventListener('resize',resize);init3d();requestAnimationFrame(frame);
+</script></body></html>
